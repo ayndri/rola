@@ -1,0 +1,105 @@
+@import 'tailwindcss';
+
+@source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
+@source '../../storage/framework/views/*.php';
+@source '../**/*.blade.php';
+@source '../**/*.js';
+
+/*
+ * Arah A "Rambu Gudang": bahasa rambu keselamatan dan label rak.
+ * Arang gelap untuk kerangka, kuning peringatan sebagai satu-satunya aksen,
+ * huruf condensed seperti tulisan di kardus part. Sudut tegas, hampir tanpa bayangan.
+ */
+@theme {
+    --font-sans: 'Barlow', ui-sans-serif, system-ui, sans-serif;
+    --font-judul: 'Barlow Condensed', 'Arial Narrow', sans-serif;
+    --color-arang: #1d1f21;
+    --color-arang-700: #3a3c3f;
+    --color-beton: #e7e6e2;
+    --color-kuning: #f2c230;
+    --color-kuning-50: #fdf6dc;
+    --color-kuning-100: #faeaa9;
+    --color-kuning-700: #8a6a00;
+}
+
+@layer base {
+    body {
+        @apply bg-beton text-arang antialiased;
+    }
+
+    :focus-visible {
+        @apply outline-2 outline-offset-2 outline-arang;
+    }
+}
+
+@utility btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-sm px-3.5 py-2 text-sm font-semibold transition-colors disabled:opacity-50;
+}
+@utility btn-utama {
+    @apply btn bg-kuning text-arang hover:bg-[#e5b41f];
+}
+@utility btn-biasa {
+    @apply btn border border-stone-400 bg-white text-arang hover:bg-stone-50;
+}
+@utility btn-bahaya {
+    @apply btn border border-red-300 bg-white text-red-700 hover:bg-red-50;
+}
+@utility judul {
+    @apply font-judul font-bold uppercase tracking-wide;
+}
+
+@layer components {
+    .label {
+        @apply mb-1 block text-sm font-semibold text-stone-700;
+    }
+    .input {
+        @apply block w-full rounded-sm border border-stone-400 bg-white px-3 py-2 text-sm placeholder:text-stone-400 focus:border-arang focus:outline-none focus:ring-1 focus:ring-arang;
+    }
+    .panel {
+        @apply rounded-sm border border-stone-300 bg-white;
+    }
+    .panel-judul {
+        @apply flex items-center justify-between gap-3 border-b border-stone-200 px-4 py-3 font-judul text-[15px] font-bold uppercase tracking-[0.08em];
+    }
+    .hitungan {
+        @apply bg-arang px-1.5 font-judul text-kuning;
+    }
+    .tabel {
+        @apply w-full text-left text-sm;
+    }
+    .tabel th {
+        @apply border-b border-stone-200 bg-stone-50 px-4 py-2.5 font-judul text-xs font-bold uppercase tracking-[0.08em] text-stone-600;
+    }
+    .tabel td {
+        @apply border-b border-stone-100 px-4 py-2.5 align-top;
+    }
+    .tabel tr:last-child td {
+        @apply border-b-0;
+    }
+    .angka {
+        @apply tabular-nums;
+    }
+    .angka-besar {
+        @apply font-judul font-bold tabular-nums leading-none;
+    }
+    .tautan {
+        @apply font-semibold underline decoration-kuning decoration-2 underline-offset-2 hover:decoration-arang;
+    }
+    /* Batang sisa stok terhadap batas minimum */
+    .batang {
+        @apply relative h-1.5 bg-stone-200;
+    }
+    .batang > i {
+        @apply absolute inset-y-0 left-0 bg-kuning;
+    }
+    .batang.habis {
+        background: repeating-linear-gradient(-45deg, var(--color-kuning) 0 6px, var(--color-arang) 6px 12px);
+    }
+    .tanda-habis {
+        @apply inline-block rounded-sm border-2 border-red-700 px-1.5 font-judul text-xs font-bold tracking-[0.1em] text-red-700;
+    }
+}
+
+[x-cloak] {
+    display: none !important;
+}
