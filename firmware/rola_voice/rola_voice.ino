@@ -42,14 +42,16 @@
 
 // ---------- Audio ----------
 #define SAMPLE_RATE 16000
-#define MAKS_DETIK 4           // server menerima sampai 5 detik; 4 detik aman untuk RAM ESP32 klasik
+// Server menerima sampai 5 detik; 4 detik aman untuk RAM ESP32 klasik.
+#define MAKS_DETIK 4
 #define MIN_MS 300             // tekan lebih singkat dari ini dianggap tidak sengaja
 #define POTONGAN_BYTE 16000    // 0,5 detik per potongan memori
 #define MAKS_POTONGAN (MAKS_DETIK * SAMPLE_RATE * 2 / POTONGAN_BYTE)
-#define PENGUAT_MIC 4          // naikkan kalau suara di log terlalu pelan, turunkan kalau pecah
+#define PENGUAT_MIC 4          // naikkan kalau terlalu pelan, turunkan kalau pecah
 #define VOLUME 0.7f            // 0.0 - 1.0
 
-// -1 = deteksi otomatis slot mic saat menyala. Isi 0 (kiri) atau 1 (kanan) kalau deteksi keliru.
+// -1 = deteksi otomatis slot mic saat menyala.
+// Isi 0 (kiri) atau 1 (kanan) kalau deteksi keliru.
 #define SLOT_MIC -1
 
 #define I2S_MIC I2S_NUM_0
@@ -143,7 +145,8 @@ void deteksiSlotMic() {
     }
   }
   slotMic = ramai[1] > ramai[0] ? 1 : 0;
-  Serial.printf("Mic di slot %s (kiri=%lld kanan=%lld)\n", slotMic ? "kanan" : "kiri", ramai[0], ramai[1]);
+  Serial.printf("Mic di slot %s (kiri=%lld kanan=%lld)\n",
+                slotMic ? "kanan" : "kiri", ramai[0], ramai[1]);
 }
 
 void bunyi(int frek, int ms) {
@@ -160,7 +163,8 @@ void bunyi(int frek, int ms) {
   i2s_zero_dma_buffer(I2S_SPK);
 }
 
-// ---------- Rekaman: WAV dipecah per 0,5 detik supaya tidak butuh satu blok RAM besar ----------
+// ---------- Rekaman ----------
+// WAV dipecah per 0,5 detik supaya tidak butuh satu blok RAM besar.
 class Rekaman : public Stream {
  public:
   uint8_t header[44];
@@ -294,7 +298,8 @@ void rekam() {
     size_t n;
     i2s_read(I2S_MIC, bingkai, sizeof(bingkai), &n, portMAX_DELAY);
     for (size_t i = slotMic; i < n / 4 && lanjut; i += 2) {
-      float x = (float)(bingkai[i] >> 16);  // data 24-bit di bit atas kata 32-bit, ambil 16 bit teratas
+      // Data 24-bit ada di bit atas kata 32-bit; ambil 16 bit teratas.
+      float x = (float)(bingkai[i] >> 16);
       tersaring = x - sebelum + 0.995f * tersaring;
       sebelum = x;
       float v = tersaring * PENGUAT_MIC;
@@ -303,7 +308,8 @@ void rekam() {
     }
   }
   rekaman.tutup();
-  Serial.printf("Rekaman %lu ms, %u byte, RAM bebas %u\n", millis() - mulai, rekaman.ukuran(), ESP.getFreeHeap());
+  Serial.printf("Rekaman %lu ms, %u byte, RAM bebas %u\n",
+                millis() - mulai, rekaman.ukuran(), ESP.getFreeHeap());
 }
 
 void kirimDanPutar() {
@@ -323,7 +329,8 @@ void kirimDanPutar() {
   rekaman.kosongkan();  // kembalikan RAM sebelum memutar jawaban
 
   if (kode != 200) {
-    Serial.printf("Server gagal: %d %s\n", kode, kode < 0 ? http.errorToString(kode).c_str() : http.getString().c_str());
+    String alasan = kode < 0 ? http.errorToString(kode) : http.getString();
+    Serial.printf("Server gagal: %d %s\n", kode, alasan.c_str());
     http.end();
     ledGagal();
     bunyi(300, 150); delay(80); bunyi(300, 150);
@@ -357,7 +364,8 @@ void setup() {
 
   sambungWifi();
   bunyi(880, 80); delay(60); bunyi(1320, 80);
-  Serial.println(MODE_ECHO ? "Siap (mode echo). Tahan tombol lalu bicara." : "Siap. Tahan tombol lalu sebut nama barang.");
+  Serial.println(MODE_ECHO ? "Siap (mode echo). Tahan tombol lalu bicara."
+                           : "Siap. Tahan tombol lalu sebut nama barang.");
 }
 
 void loop() {
