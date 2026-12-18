@@ -1,8 +1,16 @@
 /*
   Rola 9 Part - perangkat tanya stok lewat suara.
 
-  Cara pakai: tekan dan tahan tombol, sebut nama barang ("stok kampas rem afrika"),
-  lepas. Perangkat mengirim rekaman ke server, lalu memutar jawabannya.
+  Cara pakai:
+    - Tombol: tekan dan tahan, sebut nama barang ("stok kampas rem afrika"), lepas.
+    - Panggil (MODE_PANGGIL di config.h): bilang "Hai Rola, stok kampas rem afrika",
+      atau "Hai Rola" dulu, tunggu jawaban "Ya, mau cek stok apa?" dan bunyi tit,
+      baru sebut barangnya.
+  Perangkat mengirim rekaman ke server, lalu memutar jawabannya.
+
+  Cara kerja panggilan: perangkat mendengar terus. Setiap ada suara yang cukup keras,
+  potongan itu dikirim ke server. Server yang memastikan diawali "Hai Rola"; kalau
+  bukan (obrolan biasa), server membalas 204 dan perangkat diam saja.
 
   Board : ESP32 DevKit (ESP32 klasik, pin P25/P26/P34 dst.)
   Arduino core : esp32 by Espressif 2.x atau 3.x (Tools > Board > ESP32 Dev Module)
@@ -16,9 +24,9 @@
 
   LED:
     kedip pelan  = sedang menyambung WiFi
-    menyala      = merekam
+    menyala      = merekam / memutar jawaban
     kedip cepat  = menunggu jawaban server
-    mati         = siap ditanya
+    mati         = siap ditanya (mode panggil: sedang mendengarkan)
     kedip 5x     = gagal (WiFi/server), disertai bunyi rendah
 */
 
@@ -29,6 +37,11 @@
 #include <driver/i2s.h>
 
 #include "config.h"
+
+// config.h versi lama belum punya pilihan ini: tetap jalan sebagai perangkat tombol.
+#ifndef MODE_PANGGIL
+#define MODE_PANGGIL false
+#endif
 
 // ---------- Pin ----------
 #define PIN_MIC_WS 25
@@ -53,6 +66,18 @@
 // -1 = deteksi otomatis slot mic saat menyala.
 // Isi 0 (kiri) atau 1 (kanan) kalau deteksi keliru.
 #define SLOT_MIC -1
+
+// ---------- Panggilan "Hai Rola" ----------
+// Suara dianggap mulai kalau lebih keras dari AMBANG_KALI x bising ruangan (dan minimal
+// AMBANG_MIN). Toko ramai: naikkan AMBANG_KALI. Panggilan sering tidak terdengar: turunkan.
+// Nyalakan CETAK_LEVEL untuk melihat angka bising dan suara di Serial Monitor.
+#define AMBANG_KALI 3.0f
+#define AMBANG_MIN 300.0f
+#define MIN_SUARA_MS 350       // suara lebih pendek dari ini (ketukan, batuk) tidak dikirim
+#define HENING_AKHIR_MS 700    // diam selama ini = kalimat selesai
+#define TUNGGU_TANYA_MS 5000   // sesudah "Ya, mau cek stok apa?", tunggu pertanyaan selama ini
+#define AWALAN_SAMPEL 6400     // 0,4 detik sebelum suara terdeteksi ikut dikirim, supaya "Hai" tidak terpotong
+#define CETAK_LEVEL false
 
 #define I2S_MIC I2S_NUM_0
 #define I2S_SPK I2S_NUM_1
@@ -283,39 +308,142 @@ void sambungWifi() {
   ledMati();
 }
 
+// Penyaring DC sederhana, keadaannya disimpan antar bingkai.
+float dcSebelum = 0, dcTersaring = 0;
+
+// Baca satu bingkai mic (256 sampel = 16 ms), ubah ke 16-bit mono.
+// Mengembalikan jumlah sampel; *level = rata-rata kerasnya bingkai itu.
+int ambilBingkai(int16_t *keluar, float *level) {
+  static int32_t bingkai[2 * 256];
+  size_t n;
+  i2s_read(I2S_MIC, bingkai, sizeof(bingkai), &n, portMAX_DELAY);
+  int jumlah = 0;
+  float total = 0;
+  for (size_t i = slotMic; i < n / 4; i += 2) {
+    // Data 24-bit ada di bit atas kata 32-bit; ambil 16 bit teratas.
+    float x = (float)(bingkai[i] >> 16);
+    dcTersaring = x - dcSebelum + 0.995f * dcTersaring;
+    dcSebelum = x;
+    float v = dcTersaring * PENGUAT_MIC;
+    v = v > 32767 ? 32767 : (v < -32768 ? -32768 : v);
+    keluar[jumlah++] = (int16_t)v;
+    total += fabsf(v);
+  }
+  *level = jumlah ? total / jumlah : 0;
+  return jumlah;
+}
+
 void rekam() {
   rekaman.kosongkan();
   ledNyala();
   bunyi(1200, 60);
   kurasMic();
 
-  int32_t bingkai[2 * 256];
-  float sebelum = 0, tersaring = 0;  // penyaring DC sederhana
+  int16_t sampel[256];
+  float level;
   unsigned long mulai = millis();
   bool lanjut = true;
 
   while (lanjut && digitalRead(PIN_TOMBOL) == LOW && millis() - mulai < MAKS_DETIK * 1000UL) {
-    size_t n;
-    i2s_read(I2S_MIC, bingkai, sizeof(bingkai), &n, portMAX_DELAY);
-    for (size_t i = slotMic; i < n / 4 && lanjut; i += 2) {
-      // Data 24-bit ada di bit atas kata 32-bit; ambil 16 bit teratas.
-      float x = (float)(bingkai[i] >> 16);
-      tersaring = x - sebelum + 0.995f * tersaring;
-      sebelum = x;
-      float v = tersaring * PENGUAT_MIC;
-      v = v > 32767 ? 32767 : (v < -32768 ? -32768 : v);
-      lanjut = rekaman.tambah((int16_t)v);
-    }
+    int n = ambilBingkai(sampel, &level);
+    for (int i = 0; i < n && lanjut; i++) lanjut = rekaman.tambah(sampel[i]);
   }
   rekaman.tutup();
   Serial.printf("Rekaman %lu ms, %u byte, RAM bebas %u\n",
                 millis() - mulai, rekaman.ukuran(), ESP.getFreeHeap());
 }
 
-void kirimDanPutar() {
+// ---------- Mendengar terus (mode panggil) ----------
+float bising = 0;  // perkiraan kerasnya ruangan saat tidak ada yang bicara
+int16_t awalan[AWALAN_SAMPEL];
+
+void ukurBising() {
+  int16_t sampel[256];
+  float level, total = 0;
+  kurasMic();
+  for (int i = 0; i < 30; i++) {  // sekitar setengah detik
+    ambilBingkai(sampel, &level);
+    total += level;
+  }
+  bising = total / 30;
+  Serial.printf("Bising ruangan %.0f, ambang suara %.0f\n", bising,
+                max(bising * AMBANG_KALI, AMBANG_MIN));
+}
+
+// Tunggu sampai ada yang bicara, rekam sampai diam. batasMs = 0 berarti tunggu terus.
+// Kembali false kalau tombol ditekan, waktu tunggu habis, atau suaranya terlalu pendek.
+bool dengarSuara(unsigned long batasMs) {
+  int16_t sampel[256];
+  float level;
+  int isiAwalan = 0, ujungAwalan = 0, kerasBerturut = 0;
+  unsigned long mulai = millis(), cetak = 0;
+  kurasMic();
+
+  // 1. Menunggu suara. Bingkai terakhir disimpan di awalan (cincin).
+  while (true) {
+    if (digitalRead(PIN_TOMBOL) == LOW) return false;
+    if (batasMs && millis() - mulai > batasMs) return false;
+
+    int n = ambilBingkai(sampel, &level);
+    for (int i = 0; i < n; i++) {
+      awalan[ujungAwalan] = sampel[i];
+      ujungAwalan = (ujungAwalan + 1) % AWALAN_SAMPEL;
+      if (isiAwalan < AWALAN_SAMPEL) isiAwalan++;
+    }
+
+    float ambang = max(bising * AMBANG_KALI, AMBANG_MIN);
+    if (CETAK_LEVEL && millis() - cetak > 500) {
+      cetak = millis();
+      Serial.printf("level %.0f  bising %.0f  ambang %.0f\n", level, bising, ambang);
+    }
+
+    if (level > ambang) {
+      if (++kerasBerturut >= 3) break;  // 3 bingkai = 48 ms, bukan sekadar klik
+    } else {
+      kerasBerturut = 0;
+      // Turun cepat kalau ruangan jadi sepi, naik pelan supaya suara orang tidak dianggap bising.
+      bising += (level - bising) * (level < bising ? 0.05f : 0.005f);
+    }
+  }
+
+  // 2. Merekam: awalan dulu, lalu terus sampai diam HENING_AKHIR_MS.
+  ledNyala();
+  rekaman.kosongkan();
+  int awal = (ujungAwalan - isiAwalan + AWALAN_SAMPEL) % AWALAN_SAMPEL;
+  for (int i = 0; i < isiAwalan; i++) rekaman.tambah(awalan[(awal + i) % AWALAN_SAMPEL]);
+
+  float ambangLanjut = max(bising * AMBANG_KALI, AMBANG_MIN) * 0.6f;
+  unsigned long terakhirBersuara = millis(), lamaBersuara = 48;
+  bool lanjut = true;
+  while (lanjut && millis() - terakhirBersuara < HENING_AKHIR_MS) {
+    if (digitalRead(PIN_TOMBOL) == LOW) break;
+    int n = ambilBingkai(sampel, &level);
+    for (int i = 0; i < n && lanjut; i++) lanjut = rekaman.tambah(sampel[i]);
+    if (level > ambangLanjut) {
+      terakhirBersuara = millis();
+      lamaBersuara += 16;
+    }
+  }
+
+  if (lamaBersuara < MIN_SUARA_MS) {
+    rekaman.kosongkan();
+    ledMati();
+    return false;
+  }
+  rekaman.tutup();
+  Serial.printf("Suara %lu ms (bersuara %lu ms), %u byte\n",
+                rekaman.panjang * 1000UL / (SAMPLE_RATE * 2), lamaBersuara, rekaman.ukuran());
+  return true;
+}
+
+// Kirim rekaman ke jalur API lalu putar jawabannya. Mengembalikan isi X-Hasil
+// ("ditemukan", "siap", ...), "" kalau server diam (204), atau "gagal".
+// senyap = true untuk mode panggil: kegagalan cukup ditandai LED, tanpa bunyi,
+// supaya perangkat tidak berbunyi tiap ada suara saat internet putus.
+String kirimDanPutar(const char *jalur, bool senyap) {
   ledKedip(0.12);
   HTTPClient http;
-  String url = String(SERVER_URL) + (MODE_ECHO ? "/api/voice/echo" : "/api/voice/query");
+  String url = String(SERVER_URL) + (MODE_ECHO ? "/api/voice/echo" : jalur);
   http.begin(tls, url);
   http.setConnectTimeout(10000);
   http.setTimeout(20000);  // jaga-jaga cold start Vercel
@@ -328,25 +456,34 @@ void kirimDanPutar() {
   int kode = http.sendRequest("POST", &rekaman, rekaman.ukuran());
   rekaman.kosongkan();  // kembalikan RAM sebelum memutar jawaban
 
+  if (kode == 204) {  // bukan panggilan "Hai Rola"
+    Serial.println("Bukan panggilan, diabaikan.");
+    http.end();
+    ledMati();
+    return "";
+  }
+
   if (kode != 200) {
     String alasan = kode < 0 ? http.errorToString(kode) : http.getString();
     Serial.printf("Server gagal: %d %s\n", kode, alasan.c_str());
     http.end();
     ledGagal();
-    bunyi(300, 150); delay(80); bunyi(300, 150);
-    return;
+    if (!senyap) { bunyi(300, 150); delay(80); bunyi(300, 150); }
+    return "gagal";
   }
 
   Serial.printf("Jawaban %lu ms | hasil=%s stok=%s server=%s ms | \"%s\"\n", millis() - mulai,
                 http.header("X-Hasil").c_str(), http.header("X-Stok").c_str(),
                 http.header("X-Durasi-Ms").c_str(), http.header("X-Transkrip").c_str());
 
+  String hasil = http.header("X-Hasil");
   ledNyala();
   pemutar.mulai();
   http.writeToStream(&pemutar);
   http.end();
   i2s_zero_dma_buffer(I2S_SPK);
   ledMati();
+  return hasil;
 }
 
 void setup() {
@@ -358,14 +495,16 @@ void setup() {
   pasangMic();
   pasangSpeaker();
   deteksiSlotMic();
+  if (MODE_PANGGIL) ukurBising();
 
   // Sertifikat tidak diperiksa: cukup untuk purwarupa. Untuk produksi, pasang root CA Vercel.
   tls.setInsecure();
 
   sambungWifi();
   bunyi(880, 80); delay(60); bunyi(1320, 80);
-  Serial.println(MODE_ECHO ? "Siap (mode echo). Tahan tombol lalu bicara."
-                           : "Siap. Tahan tombol lalu sebut nama barang.");
+  Serial.println(MODE_ECHO      ? "Siap (mode echo). Tahan tombol lalu bicara."
+                 : MODE_PANGGIL ? "Siap. Bilang \"Hai Rola\" atau tahan tombol."
+                                : "Siap. Tahan tombol lalu sebut nama barang.");
 }
 
 void loop() {
@@ -382,9 +521,22 @@ void loop() {
       ledMati();
       return;
     }
-    kirimDanPutar();
+    kirimDanPutar("/api/voice/query", false);
 
     while (digitalRead(PIN_TOMBOL) == LOW) delay(10);  // tunggu tombol dilepas
+    return;
+  }
+
+  if (MODE_PANGGIL) {
+    if (!dengarSuara(0)) return;  // tombol ditekan atau cuma suara pendek
+    String hasil = kirimDanPutar("/api/voice/panggil", true);
+
+    // "Hai Rola" saja: server menjawab "Ya, mau cek stok apa?", lalu dengarkan pertanyaannya.
+    if (hasil == "siap") {
+      bunyi(1200, 60);
+      if (dengarSuara(TUNGGU_TANYA_MS)) kirimDanPutar("/api/voice/query", false);
+    }
+    return;
   }
   delay(10);
 }

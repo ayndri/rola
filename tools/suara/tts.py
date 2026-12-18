@@ -45,6 +45,7 @@ SATUAN = {
 
 # Kunci frasa dipakai di App\Services\Suara\PenyusunJawaban.
 FRASA = {
+    "siap": "Ya, mau cek stok apa?",
     "stoknya": "stoknya",
     "stok_habis": "stoknya habis.",
     "menipis": "Stok sudah menipis.",

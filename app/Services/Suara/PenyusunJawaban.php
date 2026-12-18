@@ -37,6 +37,7 @@ class PenyusunJawaban
 
         match ($hasil) {
             'ditemukan' => $this->stok($barang),
+            'siap' => $this->frasa('siap', 'Ya, mau cek stok apa?'),
             'ambigu' => $this->ambigu($kandidat ?? collect()),
             'tidak_ditemukan' => $this->frasa('tidak_ditemukan', 'Maaf, barangnya tidak ditemukan. Coba sebut nama lain.'),
             'gagal_stt' => $this->frasa('gagal_stt', 'Maaf, suaranya kurang jelas. Coba ulangi.'),

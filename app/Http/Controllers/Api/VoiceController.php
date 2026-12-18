@@ -38,8 +38,29 @@ class VoiceController extends Controller
             return $tolak;
         }
 
-        $jawaban = $layanan->tanya($request->attributes->get('perangkat'), $audio);
+        return $this->balas($layanan->tanya($request->attributes->get('perangkat'), $audio));
+    }
 
+    /**
+     * Mode dengar terus: perangkat mengirim setiap suara yang terdengar.
+     * 204 = bukan panggilan "Hai Rola", perangkat diam saja.
+     * X-Hasil "siap" = cuma dipanggil, perangkat lalu merekam pertanyaan ke /query.
+     */
+    public function panggil(Request $request, LayananSuara $layanan): Response
+    {
+        $audio = $request->getContent();
+
+        if ($tolak = $this->periksa($audio)) {
+            return $tolak;
+        }
+
+        $jawaban = $layanan->panggil($request->attributes->get('perangkat'), $audio);
+
+        return $jawaban ? $this->balas($jawaban) : response('', 204);
+    }
+
+    private function balas(array $jawaban): Response
+    {
         return response($jawaban['wav'], 200, [
             'Content-Type' => 'audio/wav',
             'X-Hasil' => $jawaban['hasil'],

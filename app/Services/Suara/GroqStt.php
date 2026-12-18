@@ -24,7 +24,7 @@ class GroqStt
      *
      * @throws RuntimeException kalau kunci belum diisi atau Groq gagal menjawab.
      */
-    public function transkrip(string $audio, string $namaFile = 'suara.wav', string $kosakata = ''): string
+    public function transkrip(string $audio, string $namaFile = 'suara.wav', string $kosakata = '', string $pembuka = 'Cek stok spare part motor: '): string
     {
         $kunci = config('services.groq.key');
         if (! $kunci) {
@@ -39,7 +39,7 @@ class GroqStt
                 'language' => 'id',
                 'response_format' => 'json',
                 'temperature' => 0,
-                'prompt' => mb_substr('Cek stok spare part motor: '.$kosakata, 0, self::PANJANG_PROMPT),
+                'prompt' => mb_substr($pembuka.$kosakata, 0, self::PANJANG_PROMPT),
             ]);
 
         if ($respons->failed()) {

@@ -14,3 +14,9 @@
 // true = tes mic dan speaker saja: suara kamu diputar ulang lewat /api/voice/echo.
 // false = mode normal, tanya stok lewat /api/voice/query.
 #define MODE_ECHO false
+
+// true = perangkat mendengar terus dan menjawab kalau dipanggil "Hai Rola".
+//        Tombol tetap bisa dipakai. Setiap suara di dekat mic dikirim ke server untuk
+//        diperiksa, jadi pakai internet lebih banyak dan dibatasi 20 kali per menit.
+// false = hanya lewat tombol.
+#define MODE_PANGGIL true
